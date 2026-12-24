@@ -232,4 +232,4 @@ jobs:
             rm -f "$ARCHIVE"
             echo "AmazeCloset Next.js deployed successfully."
             pm2 status "$APP_NAME"
-            DEPLOY_SCRIPT
+            
