@@ -1,4 +1,4 @@
-name: AmazeCloset Production Deployment
+name: AmazeCloset React Production
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: amazecloset-production
+  group: amazecloset-react-production
   cancel-in-progress: false
 
 jobs:
@@ -17,7 +17,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: prod
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -31,42 +31,37 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Next.js
+      - name: Build React
         run: npm run build
 
-      - name: Package standalone release
+      - name: Package React build
         shell: bash
         run: |
           set -euo pipefail
-          test -f .next/standalone/server.js
-          test -d .next/static
-          mkdir -p package/.next/static
-          cp -a .next/standalone/. package/
-          cp -a .next/static/. package/.next/static/
-          if [ -d public ]; then
-            mkdir -p package/public
-            cp -a public/. package/public/
+          if [ -f dist/index.html ]; then
+            BUILD_DIR=dist
+          elif [ -f build/index.html ]; then
+            BUILD_DIR=build
+          else
+            echo "Expected dist/index.html or build/index.html."
+            exit 1
           fi
-          for file in .env .env.local .env.production .env.production.local; do
-            if [ -e "package/$file" ]; then
-              echo "Environment file found in standalone package. Remove it from build inputs."
-              exit 1
-            fi
-          done
-          echo "$GITHUB_SHA" > package/COMMIT_SHA
-          tar -czf "amazecloset-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar.gz" -C package .
+          mkdir -p release-package
+          cp -a "$BUILD_DIR/." release-package/
+          echo "$GITHUB_SHA" > release-package/COMMIT_SHA
+          tar -czf "amazecloset-react-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar.gz" -C release-package .
 
-      - name: Upload release
+      - name: Upload build
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           fingerprint: ${{ secrets.EC2_HOST_FINGERPRINT }}
-          source: amazecloset-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}.tar.gz
+          source: amazecloset-react-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}.tar.gz
           target: /tmp/
 
-      - name: Deploy on EC2
+      - name: Deploy React on EC2
         uses: appleboy/ssh-action@v1.2.0
         env:
           RELEASE_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -93,136 +88,124 @@ jobs:
             [[ "$RELEASE_ID" =~ ^[a-f0-9]{40}-[0-9]+-[0-9]+$ ]]
 
             BASE="/home/ubuntu/amazesquare/amazecloset"
-            RELEASE_DIR="$BASE/releases/$RELEASE_ID"
-            DATA_DIR="$BASE/shared/data"
-            ARCHIVE="/tmp/amazecloset-$RELEASE_ID.tar.gz"
-            APP_NAME="amazecloset-prod"
-            APP_PORT=3011
-            LINKS=("$BASE/website/prod" "$BASE/dashboard/prod" "$BASE/api/prod")
-
+            PROD="$BASE/website/prod"
+            RELEASE="$BASE/react-releases/$RELEASE_ID"
+            ARCHIVE="/tmp/amazecloset-react-$RELEASE_ID.tar.gz"
+            APP_NAME="amazecloset-react-prod"
+            LEGACY_NAME="amazecloset-prod"
+            PORT=3011
             test -f "$ARCHIVE"
-            mkdir -p "$BASE/releases" "$BASE/website" "$BASE/dashboard" "$BASE/api" "$BASE/shared"
-            if [ ! -d "$DATA_DIR" ]; then
-              mkdir -m 700 "$DATA_DIR"
+            mkdir -p "$BASE/website" "$BASE/react-releases"
+
+            # A real directory must be migrated before using release links.
+            PREVIOUS=""
+            if [ -L "$PROD" ]; then
+              PREVIOUS=$(readlink -f "$PROD")
+              test -d "$PREVIOUS"
+            elif [ -e "$PROD" ]; then
+              echo "Production path is a directory. Preserve and migrate it before deploying."
+              exit 1
             fi
 
-            # Accept only managed symlinks at the three production paths.
-            PREVIOUS_RELEASE=""
-            for LINK in "${LINKS[@]}"; do
-              if [ -L "$LINK" ]; then
-                TARGET=$(readlink -f "$LINK")
-                test -f "$TARGET/server.js"
-                if [ -z "$PREVIOUS_RELEASE" ]; then
-                  PREVIOUS_RELEASE="$TARGET"
-                elif [ "$PREVIOUS_RELEASE" != "$TARGET" ]; then
-                  echo "Production links point to different releases. Stopping."
-                  exit 1
-                fi
-              elif [ -e "$LINK" ]; then
-                echo "Existing production path is not a managed symlink: $LINK"
-                exit 1
-              fi
-            done
-            if [ -n "$PREVIOUS_RELEASE" ]; then
-              for LINK in "${LINKS[@]}"; do
-                test -L "$LINK"
-              done
-            fi
-            HAD_PROCESS=0
+            HAD_REACT=0
+            HAD_LEGACY=0
             if pm2 describe "$APP_NAME" >/dev/null 2>&1; then
-              HAD_PROCESS=1
-              test -n "$PREVIOUS_RELEASE"
+              HAD_REACT=1
+              test -n "$PREVIOUS"
+              test -f "$PREVIOUS/index.html"
+            elif pm2 describe "$LEGACY_NAME" >/dev/null 2>&1; then
+              HAD_LEGACY=1
             fi
 
-            # Prepare a new release before stopping the running process.
-            mkdir "$RELEASE_DIR"
-            tar -xzf "$ARCHIVE" -C "$RELEASE_DIR"
-            test -f "$RELEASE_DIR/server.js"
-            test -d "$RELEASE_DIR/.next/static"
-            test -f "$RELEASE_DIR/COMMIT_SHA"
+            mkdir "$RELEASE"
+            tar -xzf "$ARCHIVE" -C "$RELEASE"
+            test -f "$RELEASE/index.html"
 
-            set_production_link() {
-              local link="$1"
-              local target="$2"
-              ln -s "$target" "$link.tmp-$RELEASE_ID" &&
-                mv -Tf "$link.tmp-$RELEASE_ID" "$link"
+            switch_link() {
+              local target="$1"
+              ln -s "$target" "$PROD.tmp-$RELEASE_ID" &&
+                mv -Tf "$PROD.tmp-$RELEASE_ID" "$PROD"
             }
 
-            start_amazecloset() {
-              local release="$1"
-              PORT="$APP_PORT" HOSTNAME=127.0.0.1 NODE_ENV=production \
-              AMAZECLOSET_DATA_DIR="$DATA_DIR" \
-                pm2 start "$release/server.js" --name "$APP_NAME" \
-                  --cwd "$release" --interpreter node
+            start_react() {
+              PM2_SERVE_HOST=127.0.0.1 \
+                pm2 serve "$1" "$PORT" --spa --name "$APP_NAME"
             }
 
-            check_amazecloset() {
+            check_react() {
               local attempt
-              for attempt in $(seq 1 20); do
-                if pm2 jlist | CHECK_APP="$APP_NAME" node -e '
+              for attempt in $(seq 1 15); do
+                if pm2 jlist | CHECK_NAME="$APP_NAME" node -e '
                   let input = "";
                   process.stdin.on("data", chunk => input += chunk);
                   process.stdin.on("end", () => {
                     try {
                       const apps = JSON.parse(input);
                       process.exit(apps.some(app =>
-                        app.name === process.env.CHECK_APP &&
+                        app.name === process.env.CHECK_NAME &&
                         app.pm2_env.status === "online"
                       ) ? 0 : 1);
                     } catch { process.exit(1); }
                   });
-                '; then
-                  if curl -fsS --max-time 5 "http://127.0.0.1:$APP_PORT/" >/dev/null; then
-                    return 0
-                  fi
+                ' && curl -fsS --max-time 5 "http://127.0.0.1:$PORT/" >/dev/null; then
+                  return 0
                 fi
                 sleep 2
               done
               return 1
             }
 
-            OLD_REMOVED=0
-            NEW_STARTED=0
-            LINKS_CHANGED=0
-            rollback_amazecloset() {
+            REACT_REMOVED=0
+            LEGACY_STOPPED=0
+            LINK_CHANGED=0
+            START_ATTEMPTED=0
+            rollback_react() {
               local result="$1"
               trap - ERR
               set +e
               echo "Deployment failed. Restoring previous release."
-              if [ "$NEW_STARTED" -eq 1 ] && pm2 describe "$APP_NAME" >/dev/null 2>&1; then
+              if [ "$START_ATTEMPTED" -eq 1 ] && pm2 describe "$APP_NAME" >/dev/null 2>&1; then
                 pm2 delete "$APP_NAME" || exit 1
               fi
-              if [ "$LINKS_CHANGED" -eq 1 ]; then
-                for link in "${LINKS[@]}"; do
-                  if [ -n "$PREVIOUS_RELEASE" ]; then
-                    set_production_link "$link" "$PREVIOUS_RELEASE" || exit 1
-                  elif [ -L "$link" ]; then
-                    rm "$link" || exit 1
-                  fi
-                done
+              if [ "$LINK_CHANGED" -eq 1 ]; then
+                if [ -n "$PREVIOUS" ]; then
+                  switch_link "$PREVIOUS" || exit 1
+                elif [ -L "$PROD" ]; then
+                  rm "$PROD" || exit 1
+                fi
               fi
-              if [ "$OLD_REMOVED" -eq 1 ]; then
-                start_amazecloset "$PREVIOUS_RELEASE" || exit 1
-                check_amazecloset || echo "Previous release health check failed."
+              if [ "$REACT_REMOVED" -eq 1 ]; then
+                start_react "$PREVIOUS" || exit 1
+                check_react || echo "Previous React release needs attention."
+              fi
+              if [ "$LEGACY_STOPPED" -eq 1 ]; then
+                pm2 restart "$LEGACY_NAME" || exit 1
               fi
               pm2 save || true
               exit "$result"
             }
 
-            trap 'rollback_amazecloset $?' ERR
-            if [ "$HAD_PROCESS" -eq 1 ]; then
+            trap 'rollback_react $?' ERR
+            if [ "$HAD_REACT" -eq 1 ]; then
               pm2 delete "$APP_NAME"
-              OLD_REMOVED=1
+              REACT_REMOVED=1
+            elif [ "$HAD_LEGACY" -eq 1 ]; then
+              pm2 stop "$LEGACY_NAME"
+              LEGACY_STOPPED=1
             fi
-            LINKS_CHANGED=1
-            for LINK in "${LINKS[@]}"; do
-              set_production_link "$LINK" "$RELEASE_DIR"
-            done
-            NEW_STARTED=1
-            start_amazecloset "$RELEASE_DIR"
-            check_amazecloset
+            LINK_CHANGED=1
+            switch_link "$RELEASE"
+            START_ATTEMPTED=1
+            start_react "$RELEASE"
+            check_react
             pm2 save
             trap - ERR
+
+            if [ "$LEGACY_STOPPED" -eq 1 ]; then
+              pm2 delete "$LEGACY_NAME" || echo "Review the stopped legacy process."
+              pm2 save || echo "Review the PM2 saved process list."
+            fi
             rm -f "$ARCHIVE"
-            echo "AmazeCloset deployed from $RELEASE_ID"
+            echo "AmazeCloset React deployed successfully."
             pm2 status "$APP_NAME"
+            
