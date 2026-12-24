@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-manrope), "Manrope", system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
+}
+
+:root{--bg-dark:#100d0d;--bg-ivory:#f6f0e8;--accent-gold:#c6a36a;--accent-burgundy:#431a28;--text-light:#f6f0e8;--text-dark:#1c1818;--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}
+html{scroll-behavior:auto;color:#f6f0e8;background-color:#100d0d;overflow-x:clip}
+body{font-family:var(--font-sans);color:#f6f0e8;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;background-color:#100d0d;overflow-x:clip}
+::selection{color:#100d0d;background-color:#c6a36a}
+.film-grain{pointer-events:none;opacity:.45;mix-blend-mode:screen;background-image:radial-gradient(#f6f0e80b .75px,#0000 .75px);background-size:3px 3px}
+.cinematic-noise{pointer-events:none;opacity:.5;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E")}
+.font-editorial{font-family:var(--font-serif);font-feature-settings:"liga" 1, "kern" 1, "lnum" 1;font-variant-numeric:lining-nums}
+.font-numeral{font-family:var(--font-sans);font-variant-numeric:lining-nums tabular-nums;font-feature-settings:"lnum" 1, "tnum" 1;letter-spacing:-.025em;font-weight:300;line-height:1}
+.font-numeral-label{font-family:var(--font-sans);letter-spacing:.2em;text-transform:uppercase;font-size:.7rem;font-weight:500;line-height:1.5}
+.eyebrow{font-family:var(--font-sans);letter-spacing:.28em;text-transform:uppercase;font-size:.6875rem;font-weight:500}
+.hairline-gold{border-color:#c6a36a47}
+.hairline-ivory{border-color:#f6f0e824}
+.hairline-dark{border-color:#100d0d24}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:#100d0d}
+::-webkit-scrollbar-thumb{background:#431a28;border-radius:0}
+::-webkit-scrollbar-thumb:hover{background:#c6a36a}
+@keyframes kenBurnsSlow{0%{transform:scale(1)translate(0%)}
+to{transform:scale(1.11)translate(-1.5%,-1%)}
+}
+@keyframes kenBurnsAlt{0%{transform:scale(1.08)translate(1.5%)}
+to{transform:scale(1)translate(-1%,.5%)}
+}
+.animate-ken-burns{animation:18s ease-out infinite alternate kenBurnsSlow}
+.animate-ken-burns-alt{animation:20s ease-in-out infinite alternate kenBurnsAlt}
+@keyframes slowPulseLine{0%{transform-origin:top;opacity:0;transform:scaleY(0)}
+40%{transform-origin:top;opacity:1;transform:scaleY(1)}
+70%{transform-origin:bottom;opacity:1;transform:scaleY(1)}
+to{transform-origin:bottom;opacity:0;transform:scaleY(0)}
+}
+.animate-scroll-line{animation:2.4s cubic-bezier(.65,0,.35,1) infinite slowPulseLine}
+.editorial-image-zoom img{transition:transform 1.1s cubic-bezier(.16,1,.3,1)}
+.editorial-image-zoom:hover img{transform:scale(1.055)}
+.ac-rail{background:linear-gradient(#f6e5b8 0%,#d9b97c 30%,#a8813f 68%,#6e5222 100%);border-radius:999px;box-shadow:0 6px 14px #0000008c,inset 0 1px #fff0c859}
+.ac-hang{transform-origin:50% 12px;transform:rotate(calc(var(--sway,0deg) * var(--k,1)));will-change:transform}
+.no-scrollbar::-webkit-scrollbar{display:none}
+.no-scrollbar{-ms-overflow-style:none;scrollbar-width:none}
+.safe-pb{padding-bottom:max(.75rem, env(safe-area-inset-bottom))}
+.safe-pt{padding-top:max(.75rem, env(safe-area-inset-top))}
+@media (prefers-reduced-motion:reduce){.animate-ken-burns,.animate-ken-burns-alt,.animate-scroll-line{animation:none!important}
+*{scroll-behavior:auto!important}
+}
+
+@keyframes acFadeIn { from { opacity: 0 } to { opacity: 1 } }
+@keyframes acSlideIn { from { transform: translateX(100%) } to { transform: none } }
+@keyframes acRiseIn { from { opacity: 0; transform: translateY(14px) } to { opacity: 1; transform: none } }
+.ac-fade-in { animation: acFadeIn .35s ease-out both }
+.ac-slide-in { animation: acSlideIn .45s cubic-bezier(.16, 1, .3, 1) both }
+.ac-rise-in { animation: acRiseIn .7s cubic-bezier(.16, 1, .3, 1) both }
